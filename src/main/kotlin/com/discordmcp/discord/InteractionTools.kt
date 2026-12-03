@@ -76,6 +76,10 @@ object InteractionTools {
                             }
                         }
                     }
+                    putJsonObject("profile") {
+                        put("type", "string")
+                        put("description", "Optional bot profile name configured in DISCORD_BOT_TOKENS. Defaults to default.")
+                    }
                 },
                 required = listOf("interaction_id", "interaction_token"),
             ),
@@ -123,7 +127,10 @@ object InteractionTools {
                 bodyObject = body,
                 files = null,
                 auditLogReason = null,
-                authOverride = null,
+                authOverride = args["profile"]?.jsonPrimitive?.contentOrNull?.let { profile ->
+                    config.botTokens[profile]?.let { token -> if (token.startsWith("Bot ") || token.startsWith("Bearer ")) token else "Bot $token" }
+                },
+                profile = args["profile"]?.jsonPrimitive?.contentOrNull,
             )
         }
 

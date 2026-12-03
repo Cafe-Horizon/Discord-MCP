@@ -9,7 +9,7 @@ import com.discordmcp.discord.EndpointRegistry
 import com.discordmcp.discord.InteractionTools
 import com.discordmcp.discord.LazyToolRegistrar
 import com.discordmcp.discord.RestToolRegistrar
-import com.discordmcp.gateway.GatewayClient
+import com.discordmcp.gateway.ProfileGatewayRegistry
 import com.discordmcp.gateway.GatewayTools
 import com.discordmcp.gateway.VoiceTools
 import com.discordmcp.macro.MacroEngine
@@ -65,7 +65,11 @@ fun main() {
     }
 
     val restClient = DiscordHttpClient(appConfig)
-    val gatewayClient = GatewayClient(appConfig)
+    val gatewayClients = ProfileGatewayRegistry(appConfig) { profile, client ->
+        client.addEventListener { event ->
+            System.err.println("[discord-mcp] Gateway event received for $profile: ${event.type} (seq ${event.seq})")
+        }
+    }
 
     val allEndpoints = EndpointRegistry.endpoints
     val filteredEndpoints = EndpointFilter.apply(allEndpoints, appConfig)
@@ -78,7 +82,7 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(
         Thread {
             runCatching { restClient.close() }
-            runCatching { gatewayClient.shutdown() }
+            runCatching { gatewayClients.shutdown() }
         },
     )
 
@@ -104,11 +108,8 @@ fun main() {
             RestToolRegistrar.registerAll(server, restClient, appConfig)
         }
         if (appConfig.enableGateway) {
-            GatewayTools.registerAll(server, gatewayClient)
-            VoiceTools.registerAll(server, gatewayClient, restClient, appConfig)
-            gatewayClient.addEventListener { event ->
-                System.err.println("[discord-mcp] Gateway event received: ${event.type} (seq ${event.seq})")
-            }
+            GatewayTools.registerAll(server, gatewayClients)
+            VoiceTools.registerAll(server, gatewayClients, restClient, appConfig)
         }
         InteractionTools.registerAll(server, restClient, appConfig)
         MacroToolRegistrar.registerAll(

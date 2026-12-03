@@ -82,7 +82,9 @@ object EndpointExecutor {
             )
         }
 
-        if (authOverride != null && !config.allowAuthOverride) {
+        // A profile is a configured server credential, not a caller-supplied auth override.
+        // Specialised tools pass its resolved token here so all HTTP execution follows one path.
+        if (authOverride != null && profile == null && !config.allowAuthOverride) {
             return CallToolResult(
                 content = listOf(
                     TextContent(

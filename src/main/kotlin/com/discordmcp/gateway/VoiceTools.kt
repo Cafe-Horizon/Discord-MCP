@@ -19,7 +19,7 @@ object VoiceTools {
 
     fun registerAll(
         server: Server,
-        gatewayClient: GatewayClient,
+        gateways: ProfileGatewayRegistry,
         httpClient: DiscordHttpClient,
         config: AppConfig,
     ) {
@@ -45,6 +45,7 @@ object VoiceTools {
                         put("type", "boolean")
                         put("description", "If true, joins deafened.")
                     }
+                    profileProperty()
                 },
                 required = listOf("guild_id", "channel_id"),
             ),
@@ -65,7 +66,8 @@ object VoiceTools {
                 put("self_deaf", selfDeaf)
             }
 
-            val sent = gatewayClient.sendRaw(op = 4, data = payloadData)
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
+            val sent = gateway.sendRaw(op = 4, data = payloadData)
             if (sent) {
                 CallToolResult(listOf(TextContent("Voice State Update (op 4) sent to join channel '$channelId' in guild '$guildId'.")), isError = false)
             } else {
@@ -83,6 +85,7 @@ object VoiceTools {
                         put("type", "string")
                         put("description", "ID of the guild to disconnect voice from.")
                     }
+                    profileProperty()
                 },
                 required = listOf("guild_id"),
             ),
@@ -99,7 +102,8 @@ object VoiceTools {
                 put("self_deaf", false)
             }
 
-            val sent = gatewayClient.sendRaw(op = 4, data = payloadData)
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
+            val sent = gateway.sendRaw(op = 4, data = payloadData)
             if (sent) {
                 CallToolResult(listOf(TextContent("Voice State Update sent to leave voice channel in guild '$guildId'.")), isError = false)
             } else {
@@ -121,6 +125,7 @@ object VoiceTools {
                         put("type", "string")
                         put("description", "Text message to be spoken via TTS.")
                     }
+                    profileProperty()
                 },
                 required = listOf("channel_id", "content"),
             ),
@@ -153,8 +158,24 @@ object VoiceTools {
                 bodyObject = body,
                 files = null,
                 auditLogReason = null,
-                authOverride = null,
+                authOverride = args["profile"]?.jsonPrimitive?.contentOrNull?.let { profile ->
+                    config.botTokens[profile]?.let { token -> if (token.startsWith("Bot ") || token.startsWith("Bearer ")) token else "Bot $token" }
+                },
+                profile = args["profile"]?.jsonPrimitive?.contentOrNull,
             )
         }
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.profileProperty() {
+        putJsonObject("profile") { put("type", "string"); put("description", "Optional bot profile name. Defaults to default.") }
+    }
+
+    private fun gatewayFor(args: Map<String, kotlinx.serialization.json.JsonElement>, gateways: ProfileGatewayRegistry): GatewayClient? =
+        runCatching { gateways.client(args["profile"]?.jsonPrimitive?.contentOrNull) }.getOrNull()
+
+    private fun profileError(args: Map<String, kotlinx.serialization.json.JsonElement>, gateways: ProfileGatewayRegistry): CallToolResult {
+        val profile = args["profile"]?.jsonPrimitive?.contentOrNull
+        val message = runCatching { gateways.client(profile); "" }.exceptionOrNull()?.message ?: "Unknown profile '$profile'."
+        return CallToolResult(listOf(TextContent(message)), isError = true)
     }
 }
