@@ -2,7 +2,7 @@ package com.discordmcp
 
 import com.discordmcp.config.AppConfig
 import com.discordmcp.discord.DiscordHttpClient
-import com.discordmcp.gateway.GatewayClient
+import com.discordmcp.gateway.ProfileGatewayRegistry
 import com.discordmcp.gateway.VoiceTools
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
@@ -21,9 +21,9 @@ class VoiceToolsTest {
         )
         val config = AppConfig(botToken = "dummy_token")
         val httpClient = DiscordHttpClient(config)
-        val gatewayClient = GatewayClient(config)
+        val gatewayClients = ProfileGatewayRegistry(config)
 
-        VoiceTools.registerAll(server, gatewayClient, httpClient, config)
+        VoiceTools.registerAll(server, gatewayClients, httpClient, config)
         assertNotNull(server)
     }
 }
