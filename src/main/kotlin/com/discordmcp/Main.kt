@@ -9,6 +9,7 @@ import com.discordmcp.discord.EndpointRegistry
 import com.discordmcp.discord.InteractionTools
 import com.discordmcp.discord.LazyToolRegistrar
 import com.discordmcp.discord.RestToolRegistrar
+import com.discordmcp.gateway.GatewayHookNotifier
 import com.discordmcp.gateway.ProfileGatewayRegistry
 import com.discordmcp.gateway.GatewayTools
 import com.discordmcp.gateway.VoiceTools
@@ -65,9 +66,11 @@ fun main() {
     }
 
     val restClient = DiscordHttpClient(appConfig)
+    val hookNotifier = GatewayHookNotifier()
     val gatewayClients = ProfileGatewayRegistry(appConfig) { profile, client ->
         client.addEventListener { event ->
             System.err.println("[discord-mcp] Gateway event received for $profile: ${event.type} (seq ${event.seq})")
+            hookNotifier.onEvent(profile, event)
         }
     }
 
@@ -83,6 +86,7 @@ fun main() {
         Thread {
             runCatching { restClient.close() }
             runCatching { gatewayClients.shutdown() }
+            runCatching { hookNotifier.close() }
         },
     )
 
