@@ -178,6 +178,7 @@ object MacroToolRegistrar {
                             files = subArgs["files"] as? JsonArray,
                             auditLogReason = subArgs["auditLogReason"]?.jsonPrimitive?.contentOrNull,
                             authOverride = subArgs["authOverride"]?.jsonPrimitive?.contentOrNull,
+                            profile = subArgs["profile"]?.jsonPrimitive?.contentOrNull,
                         )
                         if (callResult.isError == true) {
                             val errorMsg = callResult.content.filterIsInstance<TextContent>().firstOrNull()?.text

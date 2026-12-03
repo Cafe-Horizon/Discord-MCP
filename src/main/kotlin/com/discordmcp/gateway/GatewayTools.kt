@@ -44,7 +44,7 @@ object IntentBits {
 }
 
 object GatewayTools {
-    fun registerAll(server: Server, gateway: GatewayClient) {
+    fun registerAll(server: Server, gateways: ProfileGatewayRegistry) {
         server.addTool(
             name = "discord_gateway_connect",
             description = "Open a Discord Gateway (websocket) session and start receiving real-time events. " +
@@ -68,6 +68,7 @@ object GatewayTools {
                         put("type", "object")
                         put("description", "Optional initial presence object sent with IDENTIFY (status, activities, ...).")
                     }
+                    profileProperty()
                 },
             ),
         ) { request ->
@@ -79,6 +80,7 @@ object GatewayTools {
                 ?.fold(0L) { acc, v -> acc or v } ?: 0L
             val presence = args["presence"] as? JsonObject
 
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
             gateway.connect(rawIntents or namedIntents, presence)
             CallToolResult(content = listOf(TextContent("Connecting. Current status:\n${gateway.statusJson()}")))
         }
@@ -87,8 +89,10 @@ object GatewayTools {
             name = "discord_gateway_status",
             description = "Get the current Discord Gateway connection state, session id, sequence number, " +
                 "buffered event count, and last error (if any).",
-            inputSchema = ToolSchema(properties = buildJsonObject {}),
-        ) {
+            inputSchema = ToolSchema(properties = buildJsonObject { profileProperty() }),
+        ) { request ->
+            val args = request.arguments ?: emptyMap()
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
             CallToolResult(content = listOf(TextContent(gateway.statusJson().toString())))
         }
 
@@ -112,10 +116,12 @@ object GatewayTools {
                         put("type", "integer")
                         put("description", "Optional. Only return events with Gateway sequence number greater than this.")
                     }
+                    profileProperty()
                 },
             ),
         ) { request ->
             val args = request.arguments ?: emptyMap()
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
             val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: 50).coerceIn(1, 2000)
             val type = args["eventType"]?.jsonPrimitive?.contentOrNull
             val since = args["sinceSeq"]?.jsonPrimitive?.intOrNull
@@ -153,6 +159,7 @@ object GatewayTools {
                         put("type", "object")
                         put("description", "Payload data object for the given opcode.")
                     }
+                    profileProperty()
                 },
                 required = listOf("op", "d"),
             ),
@@ -166,6 +173,7 @@ object GatewayTools {
                     isError = true,
                 )
             }
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
             val ok = gateway.sendRaw(op, d)
             CallToolResult(content = listOf(TextContent(if (ok) "Sent." else "Failed to send: ${gateway.lastError}")), isError = !ok)
         }
@@ -173,10 +181,28 @@ object GatewayTools {
         server.addTool(
             name = "discord_gateway_disconnect",
             description = "Close the current Discord Gateway session.",
-            inputSchema = ToolSchema(properties = buildJsonObject {}),
-        ) {
+            inputSchema = ToolSchema(properties = buildJsonObject { profileProperty() }),
+        ) { request ->
+            val args = request.arguments ?: emptyMap()
+            val gateway = gatewayFor(args, gateways) ?: return@addTool profileError(args, gateways)
             gateway.disconnect()
             CallToolResult(content = listOf(TextContent("Disconnected.")))
         }
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.profileProperty() {
+        putJsonObject("profile") {
+            put("type", "string")
+            put("description", "Optional bot profile name configured in DISCORD_BOT_TOKENS. Defaults to default.")
+        }
+    }
+
+    private fun gatewayFor(args: Map<String, kotlinx.serialization.json.JsonElement>, gateways: ProfileGatewayRegistry): GatewayClient? =
+        runCatching { gateways.client(args["profile"]?.jsonPrimitive?.contentOrNull) }.getOrNull()
+
+    private fun profileError(args: Map<String, kotlinx.serialization.json.JsonElement>, gateways: ProfileGatewayRegistry): CallToolResult {
+        val profile = args["profile"]?.jsonPrimitive?.contentOrNull
+        val message = runCatching { gateways.client(profile); "" }.exceptionOrNull()?.message ?: "Unknown profile '$profile'."
+        return CallToolResult(listOf(TextContent(message)), isError = true)
     }
 }
