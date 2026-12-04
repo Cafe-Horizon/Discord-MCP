@@ -56,6 +56,15 @@ class GatewayClient(
     private val sessionRef = AtomicReference<DefaultClientWebSocketSession?>(null)
     private var heartbeatJob: Job? = null
     private var receiveJob: Job? = null
+    private val connectionGeneration = AtomicLong(0)
+    private val reconnectAttempt = AtomicInteger(0)
+    private val stateSinceMs = AtomicLong(System.currentTimeMillis())
+
+    /** Discord normally replies to IDENTIFY/RESUME in a few seconds.  Keep a
+     * deliberately conservative deadline so a lost READY/RESUMED cannot leave
+     * consumers permanently paused. */
+    private val unhealthyStateTimeoutMs = 45_000L
+    private val watchdogIntervalMs = 5_000L
 
     private val sequenceRef = AtomicInteger(-1)
     val sequence: Int? get() = sequenceRef.get().takeIf { it >= 0 }
@@ -76,6 +85,21 @@ class GatewayClient(
 
     private val intentsRef = AtomicLong(0L)
     @Volatile private var presenceValue: JsonObject? = null
+
+    init {
+        scope.launch {
+            while (isActive) {
+                delay(watchdogIntervalMs)
+                val currentState = state
+                if (!manualDisconnect && currentState !is GatewayState.Connected &&
+                    currentState !is GatewayState.Disconnected &&
+                    System.currentTimeMillis() - stateSinceMs.get() >= unhealthyStateTimeoutMs
+                ) {
+                    recoverStalledSession(currentState)
+                }
+            }
+        }
+    }
 
     fun bufferedEventCount(): Int = eventBuffer.size
 
@@ -110,10 +134,11 @@ class GatewayClient(
 
     suspend fun disconnect() {
         manualDisconnect = true
+        connectionGeneration.incrementAndGet()
         heartbeatJob?.cancel()
         receiveJob?.cancel()
         runCatching { sessionRef.getAndSet(null)?.close() }
-        _stateFlow.value = GatewayState.Disconnected
+        transitionTo(GatewayState.Disconnected)
     }
 
     /** Send a raw Gateway payload, e.g. op 3 (Presence Update) or op 4 (Voice State Update). */
@@ -129,21 +154,24 @@ class GatewayClient(
     }
 
     private suspend fun doConnect(resume: Boolean) {
-        _stateFlow.value = GatewayState.Connecting
+        val generation = connectionGeneration.incrementAndGet()
+        transitionTo(GatewayState.Connecting)
         val url = (if (resume) resumeGatewayUrlRef.get() else null) ?: config.gatewayUrl
         val fullUrl = if (url.contains("?")) url else "$url?v=10&encoding=json"
         val ws = try {
             httpClient.webSocketSession(urlString = fullUrl)
         } catch (e: Exception) {
             lastErrorRef.set("Failed to connect: ${e.message}")
-            _stateFlow.value = GatewayState.Disconnected
+            log("Gateway connect failed; scheduling retry: ${e.message}")
+            transitionTo(GatewayState.Reconnecting(lastError))
+            scheduleReconnect(generation, resume)
             return
         }
         sessionRef.set(ws)
-        receiveJob = scope.launch { receiveLoop(ws, resume) }
+        receiveJob = scope.launch { receiveLoop(ws, resume, generation) }
     }
 
-    private suspend fun receiveLoop(ws: DefaultClientWebSocketSession, resumeAttempt: Boolean) {
+    private suspend fun receiveLoop(ws: DefaultClientWebSocketSession, resumeAttempt: Boolean, generation: Long) {
         var wantResume = resumeAttempt
         try {
             for (frame in ws.incoming) {
@@ -162,7 +190,7 @@ class GatewayClient(
                         val interval = d?.jsonObject?.get("heartbeat_interval")?.jsonPrimitive?.intOrNull ?: 41_250
                         heartbeatJob?.cancel()
                         heartbeatJob = scope.launch { heartbeatLoop(ws, interval.toLong()) }
-                        _stateFlow.value = GatewayState.Identifying
+                        transitionTo(GatewayState.Identifying)
                         if (wantResume && sessionIdRef.get() != null) {
                             sendResume(ws)
                         } else {
@@ -171,13 +199,19 @@ class GatewayClient(
                     }
 
                     0 -> { // Dispatch
-                        if (type == "READY" && d != null) {
-                            readyPayload = d.jsonObject
-                            val sid = d.jsonObject["session_id"]?.jsonPrimitive?.contentOrNull
-                            val resumeUrl = d.jsonObject["resume_gateway_url"]?.jsonPrimitive?.contentOrNull
-                            sessionIdRef.set(sid)
-                            resumeGatewayUrlRef.set(resumeUrl)
-                            _stateFlow.value = GatewayState.Connected(sid ?: "", resumeUrl)
+                        if ((type == "READY" || type == "RESUMED") && d != null) {
+                            if (type == "READY") {
+                                readyPayload = d.jsonObject
+                                val sid = d.jsonObject["session_id"]?.jsonPrimitive?.contentOrNull
+                                val resumeUrl = d.jsonObject["resume_gateway_url"]?.jsonPrimitive?.contentOrNull
+                                sessionIdRef.set(sid)
+                                resumeGatewayUrlRef.set(resumeUrl)
+                            }
+                            // RESUMED has no session id: retain the prior READY values.
+                            reconnectAttempt.set(0)
+                            lastErrorRef.set(null)
+                            transitionTo(GatewayState.Connected(sessionId ?: "", resumeGatewayUrlRef.get()))
+                            log("Gateway ${type.lowercase()} (sequence=${sequence ?: "none"}).")
                         }
                         if (type != null && d != null) {
                             addEvent(BufferedEvent(seq, type, Instant.now().toEpochMilli(), d))
@@ -214,14 +248,45 @@ class GatewayClient(
         } finally {
             heartbeatJob?.cancel()
             if (manualDisconnect) {
-                _stateFlow.value = GatewayState.Disconnected
-            } else {
+                transitionTo(GatewayState.Disconnected)
+            } else if (connectionGeneration.compareAndSet(generation, generation + 1)) {
+                runCatching { ws.close() }
                 val err = lastErrorRef.get()
-                _stateFlow.value = GatewayState.Reconnecting(err)
-                delay(1_000)
-                doConnect(resume = wantResume)
+                transitionTo(GatewayState.Reconnecting(err))
+                scheduleReconnect(generation + 1, wantResume)
             }
         }
+    }
+
+    private fun scheduleReconnect(expectedGeneration: Long, resume: Boolean) {
+        val attempt = reconnectAttempt.incrementAndGet()
+        val delayMs = (1_000L shl (attempt - 1).coerceAtMost(5)).coerceAtMost(30_000L)
+        log("Gateway reconnect attempt $attempt scheduled in ${delayMs}ms (resume=$resume).")
+        scope.launch {
+            delay(delayMs)
+            if (!manualDisconnect && connectionGeneration.compareAndSet(expectedGeneration, expectedGeneration + 1)) {
+                doConnect(resume)
+            }
+        }
+    }
+
+    private suspend fun recoverStalledSession(stalledState: GatewayState) {
+        val elapsed = System.currentTimeMillis() - stateSinceMs.get()
+        lastErrorRef.set("Gateway remained ${stalledState.name} for ${elapsed}ms; watchdog reconnecting.")
+        log(lastErrorRef.get()!!)
+        val generation = connectionGeneration.incrementAndGet()
+        runCatching { sessionRef.getAndSet(null)?.close() }
+        transitionTo(GatewayState.Reconnecting(lastError))
+        scheduleReconnect(generation, resume = sessionId != null)
+    }
+
+    private fun transitionTo(newState: GatewayState) {
+        _stateFlow.value = newState
+        stateSinceMs.set(System.currentTimeMillis())
+    }
+
+    private fun log(message: String) {
+        System.err.println("[GatewayClient] $message")
     }
 
     private suspend fun heartbeatLoop(ws: DefaultClientWebSocketSession, intervalMs: Long) {
