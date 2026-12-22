@@ -93,7 +93,7 @@ fun main() {
         val server = Server(
             serverInfo = Implementation(
                 name = "discord-mcp",
-                version = "1.4.1",
+                version = "1.5.0",
             ),
             options = ServerOptions(
                 capabilities = ServerCapabilities(
