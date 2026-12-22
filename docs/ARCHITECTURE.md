@@ -12,7 +12,7 @@ MCP 仕様 **2026-07-28**（ステートレス）に準拠
 
 ### 1. REST API ツール (`discord_*`)
 
-* Discord REST API の 244 エンドポイントが `discord_<operationId>` という名称で個別の MCP ツールとして自動登録されます（`RestToolRegistrar`）
+* `DISCORD_MCP_LAZY_TOOLS=false` の場合、Discord REST API の 244 エンドポイントが `discord_<operationId>` という名称で個別の MCP ツールとして自動登録されます（`RestToolRegistrar`）。既定では下記 1b の動的ツール検索モードで公開され、同じ名前を `discord_call_tool` の `toolName` に指定して呼び出します
 * 入力パラメータ:
   * パス / クエリ パラメータ
   * `body`: JSON オブジェクト (リクエストボディ。必要に応じて Known / Required フィールド情報が JSON Schema プロパティとして展開)
@@ -28,9 +28,9 @@ MCP 仕様 **2026-07-28**（ステートレス）に準拠
 * リクエストの検証・実行・結果整形のロジックは `EndpointExecutor` に切り出されており、通常登録モードと
   下記の動的検索モードの両方から共有されます。
 
-### 1b. 動的ツール検索モード (`DISCORD_MCP_LAZY_TOOLS=true`)
+### 1b. 動的ツール検索モード（既定、`DISCORD_MCP_LAZY_TOOLS=true`）
 
-個別の登録の代わりに `LazyToolRegistrar` が `discord_search_tools` / `discord_call_tool` の2ツールのみを登録し、
+既定では、個別の登録の代わりに `LazyToolRegistrar` が `discord_search_tools` / `discord_call_tool` の2ツールのみを登録し、
 `EndpointFilter` 通過後の集合に対してキーワード検索・動的呼び出しを行います。クライアント起動時のコンテキスト
 占有をツール約250個分から2個分へ削減する目的の機能です。詳細は [SETUP.md](SETUP.md) を参照
 

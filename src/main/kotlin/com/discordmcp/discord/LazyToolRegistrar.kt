@@ -27,9 +27,10 @@ import kotlinx.serialization.json.putJsonObject
  *  - `discord_call_tool`: invoke one operation by name, resolved against [EndpointSpec] at
  *    call time and executed through the same [EndpointExecutor] used by [RestToolRegistrar].
  *
- * Enabled via `DISCORD_MCP_LAZY_TOOLS=true`. The endpoints passed in are already filtered by
- * [EndpointFilter], so category/include/exclude/readOnly settings still narrow what this proxy
- * can discover and call — the two mechanisms compose.
+ * Enabled by default; set `DISCORD_MCP_LAZY_TOOLS=false` to register every endpoint as its own
+ * tool instead. The endpoints passed in are already filtered by [EndpointFilter], so
+ * category/include/exclude/readOnly settings still narrow what this proxy can discover and
+ * call — the two mechanisms compose.
  */
 object LazyToolRegistrar {
 

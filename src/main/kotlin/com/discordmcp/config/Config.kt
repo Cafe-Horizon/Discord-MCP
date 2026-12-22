@@ -50,13 +50,14 @@ data class AppConfig(
     val readOnly: Boolean = System.getenv("DISCORD_MCP_READONLY").toBooleanFlag(default = false),
 
     /**
-     * If true, replaces the ~250 individually-registered REST tools with two generic tools
-     * (`discord_search_tools` + `discord_call_tool`) that resolve the actual endpoint at call
-     * time. Cuts baseline context usage to a couple of tool schemas instead of one per endpoint,
-     * at the cost of the client no longer seeing each operation as its own named tool up front.
+     * If true (default), replaces the ~250 individually-registered REST tools with two generic
+     * tools (`discord_search_tools` + `discord_call_tool`) that resolve the actual endpoint at
+     * call time. Cuts baseline context usage to a couple of tool schemas instead of one per
+     * endpoint, at the cost of the client no longer seeing each operation as its own named tool
+     * up front. Set `DISCORD_MCP_LAZY_TOOLS=false` to register every endpoint as its own tool.
      * Category/include/exclude/readOnly filters still apply to what remains reachable.
      */
-    val lazyTools: Boolean = System.getenv("DISCORD_MCP_LAZY_TOOLS").toBooleanFlag(default = false),
+    val lazyTools: Boolean = System.getenv("DISCORD_MCP_LAZY_TOOLS").toBooleanFlag(default = true),
 
     /** If false, the 5 Gateway management tools (discord_gateway_*) are not registered. */
     val enableGateway: Boolean = System.getenv("DISCORD_MCP_ENABLE_GATEWAY").toBooleanFlag(default = true),
