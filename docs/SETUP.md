@@ -29,7 +29,7 @@
 | `DISCORD_MCP_INCLUDE_TOOLS` | 任意 | `Regex` | - | ツール名に対する正規表現。マッチしたものだけ登録 |
 | `DISCORD_MCP_EXCLUDE_TOOLS` | 任意 | `Regex` | - | ツール名に対する正規表現。マッチしたものは登録から除外（include/category 適用後に評価） |
 | `DISCORD_MCP_READONLY` | 任意 | `Boolean` | `false` | `true` の場合、GET エンドポイントのみ登録（書き込み系ツールを完全に排除） |
-| `DISCORD_MCP_LAZY_TOOLS` | 任意 | `Boolean` | `false` | `true` の場合、個別ツールの代わりに `discord_search_tools` / `discord_call_tool` の2ツールのみを登録し、実際のエンドポイントは呼び出し時に動的解決する（コンテキスト使用量を大幅削減） |
+| `DISCORD_MCP_LAZY_TOOLS` | 任意 | `Boolean` | `true` | `true`（既定）の場合、個別ツールの代わりに `discord_search_tools` / `discord_call_tool` の2ツールのみを登録し、実際のエンドポイントは呼び出し時に動的解決する（コンテキスト使用量を大幅削減）。`false` の場合、244 エンドポイントをそれぞれ個別のツールとして登録する |
 | `DISCORD_MCP_ENABLE_GATEWAY` | 任意 | `Boolean` | `true` | `false` の場合、Gateway 系5ツール（`discord_gateway_*`）を登録しない |
 | `DISCORD_MCP_ALLOW_AUTH_OVERRIDE` | 任意 | `Boolean` | `false` | `true` の場合、リクエスト単位での Authorization ヘッダの上書き (`authOverride` パラメータ) を許可・スキーマ開示する。無効時はセキュリティ保護のため除外 |
 | `DISCORD_MCP_ALLOW_FILE_PATH` | 任意 | `Boolean` | `true` | `false` の場合、`filePath` によるローカルファイルの読み込みを完全に拒否する（リモート運用時の任意ファイル読み込み防止） |
@@ -43,14 +43,15 @@
 
 ## コンテキスト圧迫（大量ツール）対策
 
-このサーバーはデフォルトで Discord REST API の全 244 エンドポイントを個別の MCP ツールとして登録するため、
-接続するクライアント（Claude 等）に対して起動直後から約250個分のツール名・説明・入力スキーマがコンテキストへ
-注入されます。多くの MCP クライアントは 30〜50 ツールを超えるとツール選択精度が落ち、かつ大量のトークンを
-消費するため、必要に応じて以下のいずれか（併用可）で絞り込んでください。
+Discord REST API の全 244 エンドポイントを個別の MCP ツールとして登録すると、接続するクライアント（Claude 等）に
+対して起動直後から約250個分のツール名・説明・入力スキーマがコンテキストへ注入されます。多くの MCP クライアントは
+30〜50 ツールを超えるとツール選択精度が落ち、かつ大量のトークンを消費するため、このサーバーは既定で
+「2. 動的ツール検索モード」で起動します。個別ツールとして登録したい場合は `DISCORD_MCP_LAZY_TOOLS=false` を指定し、
+必要に応じて「1. カテゴリ / 正規表現フィルタ」で絞り込んでください（両者は併用可）。
 
-### 1. カテゴリ / 正規表現フィルタ（推奨・軽量）
+### 1. カテゴリ / 正規表現フィルタ
 
-用途が決まっている場合はこちらが簡単です。例: ギルドとチャンネル・メッセージ関連だけ使いたい場合
+用途が決まっている場合に、登録・検索の対象を絞り込みます。例: ギルドとチャンネル・メッセージ関連だけ使いたい場合
 
 ```bash
 DISCORD_MCP_TOOL_CATEGORIES="guilds,channels" \
@@ -64,22 +65,25 @@ java -jar build/libs/Discord-MCP-1.4.1.jar
 DISCORD_MCP_READONLY=true DISCORD_BOT_TOKEN="YOUR_BOT_TOKEN" java -jar build/libs/Discord-MCP-1.4.1.jar
 ```
 
-### 2. 動的ツール検索モード（最大の削減効果）
+### 2. 動的ツール検索モード（既定で有効・最大の削減効果）
 
-`DISCORD_MCP_LAZY_TOOLS=true` を設定すると、個別の `discord_*` ツールを登録する代わりに、次の2ツールのみを
-登録します。
+既定（`DISCORD_MCP_LAZY_TOOLS` 未指定または `true`）では、個別の `discord_*` ツールを登録する代わりに、
+次の2ツールのみを登録します。
 
 * `discord_search_tools` — キーワード・カテゴリ・HTTP メソッドで利用可能な操作を検索する。引数なしで
   呼び出すとカテゴリ一覧と件数を返す
 * `discord_call_tool` — `discord_search_tools` で見つけたツール名を指定して、任意の Discord REST 操作を
   実行する（`pathParams` / `queryParams` / `body` / `files` / `auditLogReason` / `authOverride` を指定）
 
+起動時に登録される REST 系ツールが約250個から2個へ減り、モデルが操作前に対象操作を検索してから呼び出す形に
+なります。
+
+従来どおり各エンドポイントを個別ツールとして登録する場合は、`false` を指定します。
+
 ```bash
-DISCORD_MCP_LAZY_TOOLS=true DISCORD_BOT_TOKEN="YOUR_BOT_TOKEN" java -jar build/libs/Discord-MCP-1.4.1.jar
+DISCORD_MCP_LAZY_TOOLS=false DISCORD_BOT_TOKEN="YOUR_BOT_TOKEN" java -jar build/libs/Discord-MCP-1.4.1.jar
 ```
 
-起動時に登録されるツール数が約250個から2個へ減り、モデルが操作前に対象操作を検索してから呼び出す形に
-なります。
 `DISCORD_MCP_TOOL_CATEGORIES` 等と併用した場合、検索・呼び出しの対象もそのフィルタ後の集合に限定されます。
 
 ### 3. レスポンスフィールド選択制限 (`fields` & `summaryMode`)
