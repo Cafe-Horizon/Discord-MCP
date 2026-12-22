@@ -19,10 +19,10 @@ import kotlinx.serialization.json.putJsonObject
  * Registers one MCP tool per [EndpointSpec], covering the (filtered) Discord REST API surface.
  *
  * Which endpoints get registered is controlled by [EndpointFilter] (DISCORD_MCP_TOOL_CATEGORIES /
- * DISCORD_MCP_INCLUDE_TOOLS / DISCORD_MCP_EXCLUDE_TOOLS / DISCORD_MCP_READONLY). If
- * `config.lazyTools` is set, this registrar is bypassed entirely in favor of
- * [LazyToolRegistrar], which exposes the same filtered set through two generic tools instead of
- * one tool per endpoint — see Main.kt.
+ * DISCORD_MCP_INCLUDE_TOOLS / DISCORD_MCP_EXCLUDE_TOOLS / DISCORD_MCP_READONLY). Only used when
+ * `DISCORD_MCP_LAZY_TOOLS=false`; while `config.lazyTools` is set (the default), this registrar
+ * is bypassed entirely in favor of [LazyToolRegistrar], which exposes the same filtered set
+ * through two generic tools instead of one tool per endpoint — see Main.kt.
  */
 object RestToolRegistrar {
 
