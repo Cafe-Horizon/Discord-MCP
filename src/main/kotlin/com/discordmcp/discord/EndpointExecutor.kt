@@ -82,9 +82,11 @@ object EndpointExecutor {
             )
         }
 
-        // A profile is a configured server credential, not a caller-supplied auth override.
-        // Specialised tools pass its resolved token here so all HTTP execution follows one path.
-        if (authOverride != null && profile == null && !config.allowAuthOverride) {
+        // authOverride is always a caller-supplied credential, even when profile is also set:
+        // profile resolution happens independently above and never flows through this parameter.
+        // The gate must therefore apply regardless of profile, or a caller could smuggle an
+        // arbitrary token past DISCORD_MCP_ALLOW_AUTH_OVERRIDE=false by naming any valid profile.
+        if (authOverride != null && !config.allowAuthOverride) {
             return CallToolResult(
                 content = listOf(
                     TextContent(

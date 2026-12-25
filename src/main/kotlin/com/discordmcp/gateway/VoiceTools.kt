@@ -158,9 +158,7 @@ object VoiceTools {
                 bodyObject = body,
                 files = null,
                 auditLogReason = null,
-                authOverride = args["profile"]?.jsonPrimitive?.contentOrNull?.let { profile ->
-                    config.botTokens[profile]?.let { token -> if (token.startsWith("Bot ") || token.startsWith("Bearer ")) token else "Bot $token" }
-                },
+                authOverride = null,
                 profile = args["profile"]?.jsonPrimitive?.contentOrNull,
             )
         }
